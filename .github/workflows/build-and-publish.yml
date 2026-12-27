@@ -287,11 +287,14 @@ jobs:
 
           printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io \
             --username "$REGISTRY_USERNAME" --password-stdin
-          oras push \
-            --artifact-type application/vnd.cubelinux.subsystem.vm.v1 \
-            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            "${VM_IMAGE_NAME}:${vm_tags}" \
-            "${qcow_output}/${qcow_file}:application/vnd.cubelinux.subsystem.qcow2.v1+qcow2" \
-            "${qcow_output}/SHA256SUMS:text/plain" \
-            "${qcow_output}/build-info.txt:text/plain"
+          (
+            cd "$qcow_output"
+            oras push \
+              --artifact-type application/vnd.cubelinux.subsystem.vm.v1 \
+              --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              "${VM_IMAGE_NAME}:${vm_tags}" \
+              "${qcow_file}:application/vnd.cubelinux.subsystem.qcow2.v1+qcow2" \
+              "SHA256SUMS:text/plain" \
+              "build-info.txt:text/plain"
+          )
