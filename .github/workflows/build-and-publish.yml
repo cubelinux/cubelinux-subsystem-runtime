@@ -1,4 +1,4 @@
-name: Build and publish VShell runtime
+name: Build and publish Subsystem runtime
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
         id: image
         shell: bash
         run: |
-          name="ghcr.io/${GITHUB_REPOSITORY,,}"
+          name="ghcr.io/cubelinux/cubelinux-subsystem-runtime"
           tag="${GITHUB_REF_NAME,,}"
           tag="${tag//\//-}"
           tag="${tag//[^a-z0-9_.-]/-}"
