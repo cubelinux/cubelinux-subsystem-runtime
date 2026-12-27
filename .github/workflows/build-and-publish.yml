@@ -1,4 +1,4 @@
-name: Build and publish Subsystem runtime
+name: Build and publish Subsystem runtime and VM disk
 
 on:
   push:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-and-publish:
-    name: Build, chunk, and publish Fedora runtime image
+    name: Build, chunk, and publish runtime image and QCOW2
     runs-on: ubuntu-24.04
 
     steps:
@@ -34,6 +34,8 @@ jobs:
           full_sha_tag="sha-${GITHUB_SHA}"
           short_sha_tag="sha-${GITHUB_SHA:0:7}"
           tags="${name}:${tag}"$'\n'"${name}:${full_sha_tag}"$'\n'"${name}:${short_sha_tag}"$'\n'"${name}:latest"
+          vm_name="${name%-runtime}-vm"
+          vm_tags="${vm_name}:${tag}"$'\n'"${vm_name}:${full_sha_tag}"$'\n'"${vm_name}:${short_sha_tag}"$'\n'"${vm_name}:latest"
 
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
@@ -44,6 +46,9 @@ jobs:
                 if [[ "$version_tag" != "$tag" ]]; then
                   tags+=$'\n'"${name}:${version_tag}"
                 fi
+                if [[ "$version_tag" != "$tag" ]]; then
+                  vm_tags+=$'\n'"${vm_name}:${version_tag}"
+                fi
               done
             fi
           fi
@@ -51,12 +56,18 @@ jobs:
           created="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           version="${created%%T*}+${GITHUB_SHA:0:7}"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "vm_name=$vm_name" >> "$GITHUB_OUTPUT"
           echo "staging_tag=${name}:staging-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           echo "created=$created" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           {
             echo "tags<<EOF"
             echo "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "vm_tags<<EOF"
+            echo "$vm_tags"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -73,14 +84,15 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build staging runtime image
+      - name: Build and export staging runtime image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Containerfile
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.image.outputs.staging_tag }}
+          outputs: |
+            type=image,name=${{ steps.image.outputs.staging_tag }},push=true
+            type=oci,name=${{ steps.image.outputs.staging_tag }},dest=${{ runner.temp }}/cubelinux-subsystem-runtime.oci.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
           labels: |
@@ -88,6 +100,70 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.image.outputs.created }}
             org.opencontainers.image.version=${{ steps.image.outputs.version }}
+
+      - name: Build bootable QCOW2 from the local image output
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.staging_tag }}
+        run: |
+          set -euo pipefail
+          qcow_output="${RUNNER_TEMP}/cubelinux-subsystem-qcow2"
+          mkdir -p "$qcow_output"
+          docker run --rm --privileged \
+            --mount type=volume,dst=/run/osbuild \
+            --mount type=volume,dst=/var/tmp \
+            --mount type=volume,dst=/var/lib/containers \
+            --volume "${RUNNER_TEMP}/cubelinux-subsystem-runtime.oci.tar:/source/runtime.oci.tar:ro" \
+            --volume "${qcow_output}:/disk-output" \
+            --env IMAGE_REF \
+            --env GITHUB_SHA \
+            fedora:44 bash -euc '
+              dnf -y install podman image-builder qemu-img fuse-overlayfs
+              mkdir -p /etc/containers/containers.conf.d
+              cat > /etc/containers/containers.conf.d/99-github-actions.conf <<EOF
+          [containers]
+          cgroups = "disabled"
+          EOF
+              cat > /etc/containers/storage.conf <<EOF
+          [storage]
+          driver = "overlay"
+
+          [storage.options.overlay]
+          mount_program = "/usr/bin/fuse-overlayfs"
+          EOF
+              export CONTAINERS_STORAGE_CONF=/etc/containers/storage.conf
+              trap "df -h / /var/tmp /run/osbuild /var/lib/containers || true" EXIT
+              podman load --input /source/runtime.oci.tar
+              podman image exists "$IMAGE_REF"
+
+              image-builder build \
+                --output-dir /disk-output \
+                --output-name "cubelinux-subsystem-${GITHUB_SHA}" \
+                --bootc-ref "$IMAGE_REF" \
+                --bootc-default-fs ext4 \
+                qcow2
+
+              mapfile -t qcow_images < <(find /disk-output -maxdepth 1 \
+                -type f -name "*.qcow2" -print)
+              if [[ "${#qcow_images[@]}" -ne 1 ]]; then
+                echo "Expected one QCOW2 image, found ${#qcow_images[@]}" >&2
+                exit 1
+              fi
+              qcow_image="/disk-output/cubelinux-subsystem-${GITHUB_SHA}.qcow2"
+              if [[ "${qcow_images[0]}" != "$qcow_image" ]]; then
+                mv "${qcow_images[0]}" "$qcow_image"
+              fi
+              qemu-img info "$qcow_image"
+            '
+
+          qcow_image="$qcow_output/cubelinux-subsystem-${GITHUB_SHA}.qcow2"
+          test -s "$qcow_image"
+          (
+            cd "$qcow_output"
+            sha256sum "$(basename "$qcow_image")" > SHA256SUMS
+            printf 'commit=%s\nsource_image=%s\narchitecture=amd64\nformat=qcow2\n' \
+              "$GITHUB_SHA" "$IMAGE_REF" > build-info.txt
+          )
+          rm -f "${RUNNER_TEMP}/cubelinux-subsystem-runtime.oci.tar"
 
       - name: Install Skopeo
         run: |
@@ -185,3 +261,37 @@ jobs:
           subject-name: ${{ steps.image.outputs.name }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: false
+
+      - name: Set up ORAS
+        uses: oras-project/setup-oras@v2
+
+      - name: Publish QCOW2 as a GHCR OCI artifact
+        env:
+          VM_IMAGE_NAME: ${{ steps.image.outputs.vm_name }}
+          VM_IMAGE_TAGS: ${{ steps.image.outputs.vm_tags }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          qcow_output="${RUNNER_TEMP}/cubelinux-subsystem-qcow2"
+          qcow_file="cubelinux-subsystem-${GITHUB_SHA}.qcow2"
+
+          vm_tags=""
+          while IFS= read -r vm_ref; do
+            [[ -n "$vm_ref" ]] || continue
+            vm_tag="${vm_ref#${VM_IMAGE_NAME}:}"
+            if [[ -n "$vm_tags" ]]; then vm_tags+=","; fi
+            vm_tags+="$vm_tag"
+          done <<< "$VM_IMAGE_TAGS"
+
+          printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io \
+            --username "$REGISTRY_USERNAME" --password-stdin
+          oras push \
+            --artifact-type application/vnd.cubelinux.subsystem.vm.v1 \
+            --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            "${VM_IMAGE_NAME}:${vm_tags}" \
+            "${qcow_output}/${qcow_file}:application/vnd.cubelinux.subsystem.qcow2.v1+qcow2" \
+            "${qcow_output}/SHA256SUMS:text/plain" \
+            "${qcow_output}/build-info.txt:text/plain"

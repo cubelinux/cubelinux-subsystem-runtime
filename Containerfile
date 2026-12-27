@@ -1,9 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM registry.fedoraproject.org/fedora:44
-
-# Tell systemd that it is running as the init process inside an LXC container.
-ENV container=lxc
+FROM quay.io/fedora/fedora-bootc:44
 
 RUN dnf -y \
         --setopt=install_weak_deps=False \
@@ -33,16 +30,5 @@ RUN dnf -y \
         shadow-utils \
         sudo \
         systemd && \
-    fc-cache -f && \
     dnf clean all && \
     rm -rf /var/cache/dnf
-
-# The host-mounted X11 socket path is fixed. Subsystem configures the slirp4netns
-# resolver inside each LXC instance during first setup.
-RUN mkdir -p /etc/tmpfiles.d /mnt/subsystem-host-runtime /mnt/subsystem-host-x11 && \
-    printf '%s\n' \
-        'L+ /tmp/.X11-unix - - - - /mnt/subsystem-host-x11' \
-        > /etc/tmpfiles.d/cubelinux-subsystem-x11.conf
-
-STOPSIGNAL SIGRTMIN+3
-CMD ["/usr/sbin/init"]
