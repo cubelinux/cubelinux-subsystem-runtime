@@ -23,7 +23,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set image name and tags
+      - name: Set image names and tags
         id: image
         shell: bash
         run: |
@@ -34,8 +34,8 @@ jobs:
           full_sha_tag="sha-${GITHUB_SHA}"
           short_sha_tag="sha-${GITHUB_SHA:0:7}"
           tags="${name}:${tag}"$'\n'"${name}:${full_sha_tag}"$'\n'"${name}:${short_sha_tag}"$'\n'"${name}:latest"
-          vm_name="${name%-runtime}-vm"
-          vm_tags="${vm_name}:${tag}"$'\n'"${vm_name}:${full_sha_tag}"$'\n'"${vm_name}:${short_sha_tag}"$'\n'"${vm_name}:latest"
+          qcow2_name="$name"
+          qcow2_tags="${qcow2_name}:qcow2-${tag}"$'\n'"${qcow2_name}:qcow2-${full_sha_tag}"$'\n'"${qcow2_name}:qcow2-${short_sha_tag}"$'\n'"${qcow2_name}:qcow2-latest"
 
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
@@ -47,7 +47,7 @@ jobs:
                   tags+=$'\n'"${name}:${version_tag}"
                 fi
                 if [[ "$version_tag" != "$tag" ]]; then
-                  vm_tags+=$'\n'"${vm_name}:${version_tag}"
+                  qcow2_tags+=$'\n'"${qcow2_name}:qcow2-${version_tag}"
                 fi
               done
             fi
@@ -56,7 +56,7 @@ jobs:
           created="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           version="${created%%T*}+${GITHUB_SHA:0:7}"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "vm_name=$vm_name" >> "$GITHUB_OUTPUT"
+          echo "qcow2_name=$qcow2_name" >> "$GITHUB_OUTPUT"
           echo "staging_tag=${name}:staging-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           echo "created=$created" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -66,8 +66,8 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "vm_tags<<EOF"
-            echo "$vm_tags"
+            echo "qcow2_tags<<EOF"
+            echo "$qcow2_tags"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -164,6 +164,17 @@ jobs:
               "$GITHUB_SHA" "$IMAGE_REF" > build-info.txt
           )
           rm -f "${RUNNER_TEMP}/cubelinux-subsystem-runtime.oci.tar"
+
+      - name: Upload QCOW2 build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cubelinux-subsystem-qcow2-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/cubelinux-subsystem-qcow2/cubelinux-subsystem-${{ github.sha }}.qcow2
+            ${{ runner.temp }}/cubelinux-subsystem-qcow2/SHA256SUMS
+            ${{ runner.temp }}/cubelinux-subsystem-qcow2/build-info.txt
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Install Skopeo
         run: |
@@ -267,8 +278,8 @@ jobs:
 
       - name: Publish QCOW2 as a GHCR OCI artifact
         env:
-          VM_IMAGE_NAME: ${{ steps.image.outputs.vm_name }}
-          VM_IMAGE_TAGS: ${{ steps.image.outputs.vm_tags }}
+          QCOW2_IMAGE_NAME: ${{ steps.image.outputs.qcow2_name }}
+          QCOW2_IMAGE_TAGS: ${{ steps.image.outputs.qcow2_tags }}
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -277,13 +288,13 @@ jobs:
           qcow_output="${RUNNER_TEMP}/cubelinux-subsystem-qcow2"
           qcow_file="cubelinux-subsystem-${GITHUB_SHA}.qcow2"
 
-          vm_tags=""
-          while IFS= read -r vm_ref; do
-            [[ -n "$vm_ref" ]] || continue
-            vm_tag="${vm_ref#${VM_IMAGE_NAME}:}"
-            if [[ -n "$vm_tags" ]]; then vm_tags+=","; fi
-            vm_tags+="$vm_tag"
-          done <<< "$VM_IMAGE_TAGS"
+          qcow2_tags=""
+          while IFS= read -r qcow2_ref; do
+            [[ -n "$qcow2_ref" ]] || continue
+            qcow2_tag="${qcow2_ref#${QCOW2_IMAGE_NAME}:}"
+            if [[ -n "$qcow2_tags" ]]; then qcow2_tags+=","; fi
+            qcow2_tags+="$qcow2_tag"
+          done <<< "$QCOW2_IMAGE_TAGS"
 
           printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io \
             --username "$REGISTRY_USERNAME" --password-stdin
@@ -293,7 +304,7 @@ jobs:
               --artifact-type application/vnd.cubelinux.subsystem.vm.v1 \
               --annotation "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
               --annotation "org.opencontainers.image.revision=${GITHUB_SHA}" \
-              "${VM_IMAGE_NAME}:${vm_tags}" \
+              "${QCOW2_IMAGE_NAME}:${qcow2_tags}" \
               "${qcow_file}:application/vnd.cubelinux.subsystem.qcow2.v1+qcow2" \
               "SHA256SUMS:text/plain" \
               "build-info.txt:text/plain"

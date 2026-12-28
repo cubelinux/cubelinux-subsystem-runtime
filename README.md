@@ -52,16 +52,22 @@ content-based OCI layers, then publishes them together as a multi-architecture
 image. This lets clients reuse unchanged package layers when a new image is
 pulled.
 
-The workflow also publishes the x86_64 VM disk as an OCI artifact at
-`ghcr.io/cubelinux/cubelinux-subsystem-vm`, using matching commit, ref, and
-release tags. It builds the disk from a local OCI export of the same Buildx run,
-so it does not pull the runtime image back from GHCR. Download the QCOW2 and its
+The workflow also publishes the x86_64 VM disk as an OCI artifact in the same
+GHCR package as the runtime image, `ghcr.io/cubelinux/cubelinux-subsystem-runtime`.
+QCOW2 tags use the `qcow2-` prefix to keep them separate from runtime image
+tags. It builds the disk from a local OCI export of the same Buildx run, so it
+does not pull the runtime image back from GHCR. Download the QCOW2 and its
 metadata with ORAS:
 
 ```sh
-oras pull ghcr.io/cubelinux/cubelinux-subsystem-vm:sha-<full-commit>
+oras pull ghcr.io/cubelinux/cubelinux-subsystem-runtime:qcow2-sha-<full-commit>
 sha256sum -c SHA256SUMS
 ```
+
+Each successful workflow run also uploads the `.qcow2`, `SHA256SUMS`, and
+`build-info.txt` to that run's GitHub Actions artifacts. The artifact is named
+`cubelinux-subsystem-qcow2-<commit>` and follows the repository's artifact
+retention setting.
 
 ## License
 
