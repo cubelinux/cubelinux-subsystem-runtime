@@ -1,0 +1,21 @@
+[Unit]
+Description=cubelinux Subsystem guest app and file service
+After=cloud-final.service
+Wants=cloud-final.service
+ConditionPathExists=/home/cubelinux
+
+[Service]
+Type=simple
+User=cubelinux
+Group=cubelinux
+Environment=HOME=/home/cubelinux
+Environment=XDG_RUNTIME_DIR=/run/cubelinux-subsystem
+RuntimeDirectory=cubelinux-subsystem
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 /usr/libexec/cubelinux-subsystem/guest-agent.py
+Restart=on-failure
+RestartSec=2
+RestrictAddressFamilies=AF_UNIX AF_VSOCK AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

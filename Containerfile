@@ -13,13 +13,14 @@ RUN dnf -y \
         --exclude='rpm-ostree*' \
         install \
         dbus-broker \
-        dbus-x11 \
+        dbus-daemon \
         cloud-init \
         iputils \
         iproute \
         net-tools \
         ncurses \
         flatpak \
+        waypipe \
         mesa-dri-drivers \
         mesa-vulkan-drivers \
         google-noto-sans-cjk-vf-fonts \
@@ -37,4 +38,11 @@ RUN dnf -y \
         cloud-init-local.service \
         cloud-init.service \
         cloud-config.service \
-        cloud-final.service
+        cloud-final.service && \
+    ! rpm -q xorg-x11-server-Xwayland
+
+COPY guest/cubelinux-subsystem-guest-agent.py /usr/libexec/cubelinux-subsystem/guest-agent.py
+COPY guest/cubelinux-subsystem-guest-agent.service /usr/lib/systemd/system/cubelinux-subsystem-guest-agent.service
+
+RUN chmod 0755 /usr/libexec/cubelinux-subsystem/guest-agent.py && \
+    systemctl --root=/ enable cubelinux-subsystem-guest-agent.service

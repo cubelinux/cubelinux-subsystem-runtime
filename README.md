@@ -2,11 +2,11 @@
 
 This project builds and publishes a Fedora bootc OCI image with the package set
 used by cubelinux Subsystem. The Containerfile starts from Fedora's bootc 44
-image, installs packages, and cleans the DNF cache. It adds no
-Subsystem-specific users, mount points, network settings, environment
-variables, or startup command. It includes cloud-init for the local first-boot
-seed. The host uses QEMU's serial console for guest access and does not need an
-SSH server in the VM.
+image, installs packages, and cleans the DNF cache. It includes cloud-init for
+the local first-boot seed, Waypipe for host-window forwarding, and a small
+VSOCK guest agent for app discovery, launch, and host-to-guest file copies. The
+agent runs as the unprivileged `cubelinux` guest user. The host uses QEMU's
+serial console and VSOCK; it does not need an SSH server in the VM.
 
 The OCI image is also a bootable operating system image. The GitHub workflow
 builds an x86_64 QCOW2 from the same local Buildx output, then publishes that
@@ -16,7 +16,7 @@ disk as a separate OCI artifact in GHCR.
 
 The Fedora 44 image adds:
 
-- D-Bus: `dbus-broker`, `dbus-x11`
+- D-Bus: `dbus-broker`, `dbus-daemon` (`dbus-x11` is not installed)
 - Network and shell utilities: `iputils`, `iproute`, `net-tools`, `ncurses`
 - Flatpak and its KDE Discover backend: `flatpak`, `plasma-discover`,
   `plasma-discover-flatpak`
@@ -24,7 +24,14 @@ The Fedora 44 image adds:
 - Noto Sans CJK, Noto Sans Math, and Khmer sans and serif fonts
 - User and privilege tools: `shadow-utils`, `sudo`
 - VM first-boot provisioning: `cloud-init`
+- Wayland app forwarding: `waypipe`
 - `systemd`
+
+The image enables `cubelinux-subsystem-guest-agent.service`. It accepts only
+host-originated VSOCK connections, lists installed guest desktop entries,
+launches them through Waypipe, and receives explicitly selected files into
+`~/Downloads/Shared from cubelinux`. It does not expose a host filesystem mount
+or an SSH service.
 
 Discover's PackageKit/RPM, RPM-OSTree, Snap, KNewStuff, and offline-update
 backends are excluded from the package transaction. Fedora's normal package
