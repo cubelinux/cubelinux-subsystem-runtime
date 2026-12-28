@@ -3,8 +3,10 @@
 This project builds and publishes a Fedora bootc OCI image with the package set
 used by cubelinux Subsystem. The Containerfile starts from Fedora's bootc 44
 image, installs packages, and cleans the DNF cache. It adds no
-Subsystem-specific users, service settings, mount points, network settings,
-environment variables, or startup command.
+Subsystem-specific users, mount points, network settings, environment
+variables, or startup command. It includes cloud-init for the local first-boot
+seed. The host uses QEMU's serial console for guest access and does not need an
+SSH server in the VM.
 
 The OCI image is also a bootable operating system image. The GitHub workflow
 builds an x86_64 QCOW2 from the same local Buildx output, then publishes that
@@ -21,11 +23,13 @@ The Fedora 44 image adds:
 - Mesa OpenGL and Vulkan drivers
 - Noto Sans CJK, Noto Sans Math, and Khmer sans and serif fonts
 - User and privilege tools: `shadow-utils`, `sudo`
+- VM first-boot provisioning: `cloud-init`
 - `systemd`
 
 Discover's PackageKit/RPM, RPM-OSTree, Snap, KNewStuff, and offline-update
 backends are excluded from the package transaction. Fedora's normal package
-defaults remain in place; the project does not add runtime configuration files.
+defaults remain in place. The VM host provisions the guest account and serial
+auto-login from a local read-only seed disk.
 
 ## Build
 
@@ -42,8 +46,13 @@ image to `ghcr.io/cubelinux/cubelinux-subsystem-runtime`. It uses the same tag
 scheme as the main cubelinux image:
 
 - The branch or Git ref name, such as `main`.
+- A branch name containing `/` is normalized for Docker tag syntax by replacing
+  slashes with hyphens. For example, `feat/subsystem-bootc-qcow2` publishes the
+  branch tag `feat-subsystem-bootc-qcow2` after the workflow succeeds.
 - Full and short commit tags, such as `sha-<full-commit>` and `sha-<short-commit>`.
-- `latest` on each successful workflow run.
+- `latest` and `qcow2-latest` only on successful builds from the repository's
+  default branch. Feature-branch builds keep their branch tags from replacing
+  the default image.
 - Semantic version tags, such as `v1.2.3`, also publish `1.2.3`, `1.2`, and `1`.
 
 The workflow builds `amd64` and `arm64` images. Before publishing final tags,

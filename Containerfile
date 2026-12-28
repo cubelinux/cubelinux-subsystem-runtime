@@ -14,6 +14,7 @@ RUN dnf -y \
         install \
         dbus-broker \
         dbus-x11 \
+        cloud-init \
         iputils \
         iproute \
         net-tools \
@@ -31,4 +32,9 @@ RUN dnf -y \
         sudo \
         systemd && \
     dnf clean all && \
-    rm -rf /var/cache/dnf
+    rm -rf /var/cache/dnf && \
+    systemctl --root=/ enable \
+        cloud-init-local.service \
+        cloud-init.service \
+        cloud-config.service \
+        cloud-final.service
