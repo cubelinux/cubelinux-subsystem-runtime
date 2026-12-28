@@ -36,7 +36,7 @@ RUN dnf -y \
     rm -rf /var/cache/dnf && \
     systemctl --root=/ enable \
         cloud-init-local.service \
-        cloud-init.service \
+        cloud-init-main.service \
         cloud-config.service \
         cloud-final.service && \
     ! rpm -q xorg-x11-server-Xwayland
