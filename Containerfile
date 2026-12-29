@@ -32,6 +32,10 @@ RUN dnf -y \
         shadow-utils \
         sudo \
         systemd && \
+    if rpm -q openssh-server >/dev/null 2>&1; then \
+        dnf -y remove openssh-server; \
+    fi && \
+    ! rpm -q openssh-server && \
     dnf clean all && \
     rm -rf /var/cache/dnf && \
     systemctl --root=/ enable \
