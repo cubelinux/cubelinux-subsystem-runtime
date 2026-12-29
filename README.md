@@ -57,6 +57,8 @@ scheme as the main cubelinux image:
   slashes with hyphens. For example, `feat/subsystem-bootc-qcow2` publishes the
   branch tag `feat-subsystem-bootc-qcow2` after the workflow succeeds.
 - Full and short commit tags, such as `sha-<full-commit>` and `sha-<short-commit>`.
+- Unchunked bootc aliases, such as `bootc-main` or
+  `bootc-feat-subsystem-bootc-qcow2`, for disk-image conversion.
 - `latest` and `qcow2-latest` only on successful builds from the repository's
   default branch. Feature-branch builds keep their branch tags from replacing
   the default image.
@@ -66,7 +68,11 @@ The workflow builds `amd64` and `arm64` images. Before publishing final tags,
 it uses [Chunkah](https://github.com/coreos/chunkah) to split each image into
 content-based OCI layers, then publishes them together as a multi-architecture
 image. This lets clients reuse unchanged package layers when a new image is
-pulled.
+pulled. The workflow also publishes a `bootc-<ref>` tag that points to the
+original unchunked multi-architecture image. Use that tag when converting the
+runtime into a disk image: Chunkah's content-based layers are intended for
+registry reuse and do not preserve the original bootc layer layout required by
+`image-builder`.
 
 The workflow also publishes the x86_64 VM disk as an OCI artifact in the same
 GHCR package as the runtime image, `ghcr.io/cubelinux/cubelinux-subsystem-runtime`.

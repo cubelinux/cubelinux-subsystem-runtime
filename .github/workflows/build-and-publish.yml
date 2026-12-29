@@ -66,6 +66,7 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "qcow2_name=$qcow2_name" >> "$GITHUB_OUTPUT"
           echo "staging_tag=${name}:staging-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "bootc_tag=${name}:bootc-${tag}" >> "$GITHUB_OUTPUT"
           echo "created=$created" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           {
@@ -108,6 +109,12 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.image.outputs.created }}
             org.opencontainers.image.version=${{ steps.image.outputs.version }}
+
+      - name: Publish unchunked bootc reference tag
+        env:
+          BOOTC_TAG: ${{ steps.image.outputs.bootc_tag }}
+          STAGING_TAG: ${{ steps.image.outputs.staging_tag }}
+        run: docker buildx imagetools create --tag "$BOOTC_TAG" "$STAGING_TAG"
 
       - name: Build bootable QCOW2 from the local image output
         env:
